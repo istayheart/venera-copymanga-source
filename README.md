@@ -1,6 +1,6 @@
 # MangaCopy 漫画源
 
-在 [Venera](https://github.com/venera-app/venera) 中浏览、搜索和阅读[拷贝漫画网页版](https://www.copy4000.com/)的作品。当前版本为 **2.1.0**，已在 Windows 上的 [haukuen/Venera](https://github.com/haukuen/venera) 1.17.2 中实测。
+在 [Venera](https://github.com/venera-app/venera) 中浏览、搜索和阅读[拷贝漫画网页版](https://www.copy4000.com/)的作品。
 
 ## 添加漫画源
 
@@ -24,13 +24,6 @@ https://cdn.jsdelivr.net/gh/istayheart/my-venera-newsources@main/index.json
 ```text
 https://cdn.jsdelivr.net/gh/istayheart/my-venera-newsources@main/mangacopy_web.js
 ```
-
-## 从 2.0.2 升级
-
-在 haukuen/Venera 1.17.2 中，先按上面的步骤填写仓库地址并刷新，再返回 **漫画源** 页面，点击 **检查更新**，确认更新 MangaCopy。完成后，检查已安装的 MangaCopy 旁边是否显示 **2.1.0**。
-
-**刷新** 只会重新加载仓库列表。旧版 2.0.2 自带的更新地址指向旧脚本，升级时请先用 **检查更新** 获取仓库中的新地址。新版沿用源标识 `mangacopy`，无需先删除旧源。
-
 ## 功能入口
 
 | 入口 | 可用功能 |
@@ -41,15 +34,6 @@ https://cdn.jsdelivr.net/gh/istayheart/my-venera-newsources@main/mangacopy_web.j
 | 搜索 → MangaCopy | 搜索全部内容，或限定标题、作者、汉化组 |
 | 漫画详情 | 查看简介、更新日期、状态和章节。点击作者查看其他作品，点击题材进入同类列表 |
 
-## 常见问题
-
-**刷新后还是旧版本怎么办？**
-
-jsDelivr 可能暂时缓存了旧索引。可以把仓库地址换成下面的 GitHub 直连地址，再刷新并检查更新。
-
-```text
-https://raw.githubusercontent.com/istayheart/my-venera-newsources/main/index.json
-```
 
 **找不到标签页，或者分类打开后空白怎么办？**
 
@@ -63,8 +47,6 @@ https://raw.githubusercontent.com/istayheart/my-venera-newsources/main/index.jso
 ## 开发与测试
 
 当前脚本为 [mangacopy_web.js](./mangacopy_web.js)，仓库索引为 [index.json](./index.json)。带版本号的旧脚本保留用于历史版本。开发接口见 [Venera Comic Source 文档](https://github.com/venera-app/venera/blob/master/doc/comic_source.md)。
-
-普通用户无需安装开发工具。开发时使用 Node.js 22 或更高版本和 pnpm，在仓库根目录运行以下命令。
 
 ```sh
 pnpm install --frozen-lockfile
