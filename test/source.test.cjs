@@ -121,11 +121,110 @@ test("details link back to themes and authors", () => {
     assert.equal(s.comic.link.linkToId("https://www.copy4000.com/comic/sample?from=a"), "sample")
 })
 
-test("live public web flow", { skip: !process.env.LIVE, timeout: 120000 }, async () => {
-    const s = createSource(async (url, headers) => {
+const uuid = "12345678-abcd-1234-aaaa-123456789012"
+const detail = '<div class="comicParticulars-title"><h6>Sample</h6></div>' +
+    `<a class="btn collect" onclick="collect('${uuid}')"></a><script>var ccz = "sample"</script>`
+
+test("comments use the detail UUID, load on demand and paginate replies separately", async () => {
+    const requests = []
+    const s = createSource(url => {
+        requests.push(new URL(url))
+        if (url.endsWith("/comic/sample")) return { status: 200, body: detail }
+        const reply = url.includes("reply_id=")
+        const item = { id: 7, count: "2", user_name: "甲", parent_user_name: "乙",
+            comment: 'A <img src="invalid">', create_at: "2026-02-01", user_avatar: "https://example.org/a" }
+        const results = { list: [item], total: reply ? 2 : 40 }
+        return { status: 200, body: JSON.stringify({ code: 200, results }) }
+    })
+    s.loadChapterData = async () => ({ groups: { main: { chapters: [{ id: "1", name: "One" }] } } })
+    const info = await s.comic.loadInfo("sample")
+    assert.equal(info.subId, uuid)
+    assert.equal(requests.length, 1)
+    const page = await s.comic.loadComments("sample", info.subId, 2, null)
+    assert.equal(page.maxPage, 2)
+    assert.equal(requests[1].pathname, "/api/v3/comments")
+    assert.deepEqual(Object.fromEntries(requests[1].searchParams), { comic_id: uuid, limit: "20", offset: "20" })
+    const comment = page.comments[0]
+    assert.equal(comment.id, "7")
+    assert.equal(comment.replyCount, 2)
+    assert.equal(comment.userName, "甲")
+    assert.equal(comment.time, "2026-02-01")
+    assert.equal(comment.avatar, "https://example.org/a")
+    assert.doesNotMatch(comment.content, /<img/)
+    const replies = await s.comic.loadComments("sample", info.subId, 1, comment.id)
+    assert.deepEqual(Object.fromEntries(requests[2].searchParams), {
+        comic_id: uuid, limit: "20", offset: "0", reply_id: "7", _update: "true"
+    })
+    assert.equal(replies.comments[0].userName, "甲 回复 乙")
+    assert.equal(replies.comments[0].replyCount, null)
+    assert.equal(replies.maxPage, 1)
+})
+
+test("cached slugs are resolved before requesting comments; no UUID does not break details", async () => {
+    const requests = []
+    const s = createSource(url => {
+        requests.push(new URL(url))
+        if (url.endsWith("/comic/old")) return { status: 200, body: detail }
+        if (url.endsWith("/comic/missing")) return { status: 200, body: detail.replace(uuid, "") }
+        return { status: 200, body: '{"results":{"list":[],"total":0}}' }
+    })
+    const empty = await s.comic.loadComments("old", "old", 1)
+    assert.equal(requests[1].searchParams.get("comic_id"), uuid)
+    assert.equal(empty.comments.length, 0)
+    assert.equal(empty.maxPage, 1)
+    s.loadChapterData = async () => ({ groups: { main: { chapters: [{ id: "1", name: "One" }] } } })
+    const info = await s.comic.loadInfo("missing")
+    assert.equal(info.chapters.get("1"), "One")
+    await assert.rejects(s.comic.loadComments("missing", info.subId, 1), /作品编号/)
+    assert.equal(requests.length, 3)
+})
+
+test("chapter comments have no reply action and invalid responses are not empty pages", async () => {
+    const s = createSource(url => {
+        const request = new URL(url)
+        assert.equal(request.pathname, "/api/v3/roasts")
+        assert.deepEqual(Object.fromEntries(request.searchParams), { chapter_id: uuid, limit: "20", offset: "0" })
+        return { status: 200, body: '{"results":{"list":[{"comment":"hello","id":5,"count":3}],"total":1}}' }
+    })
+    const chapter = await s.comic.loadChapterComments("sample", uuid, 1, null)
+    assert.equal(chapter.comments[0].content, "hello")
+    assert.equal(chapter.comments[0].id, null)
+    assert.equal(chapter.comments[0].replyCount, null)
+    await assert.rejects(s.comic.loadChapterComments("sample", null, 1), /章节编号/)
+    const broken = createSource(() => ({ status: 200, body: '{"results":{}}' }))
+    await assert.rejects(broken.comic.loadComments("sample", uuid, 1), /评论数据格式/)
+})
+
+function liveSource() {
+    return createSource(async (url, headers) => {
         const response = await fetch(url, { headers, signal: AbortSignal.timeout(16000) })
         return { status: response.status, body: await response.text() }
     })
+}
+
+test("live public comments, replies and chapter comments", { skip: !process.env.LIVE, timeout: 110000 }, async () => {
+    const s = liveSource()
+    const id = "naoodngxueshenghui"
+    const { subId, chapters } = await s.comic.loadInfo(id)
+    assert.ok(subId && subId !== id)
+    const first = await s.comic.loadComments(id, subId, 1)
+    const second = await s.comic.loadComments(id, subId, 2)
+    assert.ok(first.maxPage > 1 && first.comments.length && second.comments.length)
+    assert.notDeepEqual(first.comments[0], second.comments[0])
+    const parent = [...first.comments, ...second.comments].find(c => c.replyCount > 0)
+    assert.ok(parent?.id)
+    const replies = await s.comic.loadComments(id, subId, 1, parent.id)
+    assert.ok(replies.comments.some(c => c.content && c.userName))
+    const group = chapters.values().next().value
+    const ep = (typeof group === "string" ? chapters : group).keys().next().value
+    const chapter = await s.comic.loadChapterComments(id, ep, 1)
+    assert.ok(chapter.comments.some(c => c.content && c.userName))
+    console.log("Comments", first.comments.length, second.comments.length, "replies", replies.comments.length,
+        "chapter comments", chapter.comments.length)
+})
+
+test("live public web flow", { skip: !process.env.LIVE, timeout: 120000 }, async () => {
+    const s = liveSource()
     function check(label, page) {
         assert.ok(page.comics.length, label)
         assert.ok(page.comics.every(item => item.id && item.title && item.cover), label)

@@ -1,9 +1,9 @@
 class MangaCopy extends ComicSource {
     name = "MangaCopy"
     key = "mangacopy"
-    version = "2.1.0"
+    version = "2.2.0"
     minAppVersion = "1.6.0"
-    url = "https://cdn.jsdelivr.net/gh/istayheart/my-venera-newsources@main/mangacopy_web.js"
+    url = "https://cdn.jsdelivr.net/gh/istayheart/venera-copymanga-source@main/mangacopy_web.js"
 
     baseUrl = "https://www.copy4000.com"
     missingCover = "https://s3.mangafunb.fun/static/websitefree/jpg/loading.jpg"
@@ -156,8 +156,21 @@ class MangaCopy extends ComicSource {
             return {
                 title: info.title, cover: info.cover, description: info.description,
                 tags: info.tags, updateTime: info.updateTime, chapters,
-                isFavorite: false, subId: id, url
+                isFavorite: false, subId: info.uuid, url
             }
+        },
+        loadComments: async (comicId, subId, page, replyTo) => {
+            // Cached 2.1.0 details used the web slug instead of the comic UUID.
+            if (subId === comicId) {
+                const html = await this.getText(this.baseUrl + "/comic/" + encodeURIComponent(comicId))
+                subId = this.withDocument(html, doc => this.comicUuid(doc))
+            }
+            if (!subId) throw "未找到作品编号，请刷新漫画详情后重试"
+            return this.loadCommentPage({ comicId: subId, page, replyTo })
+        },
+        loadChapterComments: async (comicId, epId, page) => {
+            if (!epId) throw "未找到章节编号，请重新打开本章"
+            return this.loadCommentPage({ epId, page })
         },
         loadEp: async (comicId, epId) => {
             const url = this.baseUrl + "/comic/" + encodeURIComponent(comicId) + "/chapter/" + encodeURIComponent(epId)
@@ -175,6 +188,41 @@ class MangaCopy extends ComicSource {
 
     tagParams = new Map()
     authorParams = new Map()
+
+    comicUuid(doc) {
+        const action = doc.querySelector("a.collect[onclick]")?.attributes.onclick || ""
+        return this.firstMatch(action, /\bcollect\s*\(\s*['"]([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})['"]/i)
+    }
+
+    async loadCommentPage({ comicId, epId, page, replyTo }) {
+        const limit = 20
+        const target = epId ? "roasts?chapter_id=" + encodeURIComponent(epId)
+            : "comments?comic_id=" + encodeURIComponent(comicId)
+        let url = "https://api.copy2000.online/api/v3/" + target +
+            "&limit=" + limit + "&offset=" + (page - 1) * limit
+        if (replyTo) url += "&reply_id=" + encodeURIComponent(replyTo) + "&_update=true"
+        const { results } = await this.getJson(url, { Accept: "application/json", "cache-time": "no" })
+        if (!Array.isArray(results?.list) || !/^\d+$/.test(results.total)) {
+            throw "评论数据格式异常，请稍后重试"
+        }
+        return {
+            comments: results.list.map(item => {
+                const name = item.user_name || "匿名用户"
+                const count = Number(item.count)
+                const hasReplies = !epId && !replyTo && item.id != null && Number.isInteger(count) && count > 0
+                return {
+                    userName: replyTo && item.parent_user_name ? name + " 回复 " + item.parent_user_name : name,
+                    avatar: /^https?:\/\//i.test(item.user_avatar) ? item.user_avatar : null,
+                    // Venera interprets HTML tags in otherwise plain user comments.
+                    content: String(item.comment ?? "").replace(/</g, "＜"),
+                    time: item.create_at || null,
+                    replyCount: hasReplies ? count : null,
+                    id: hasReplies ? String(item.id) : null
+                }
+            }),
+            maxPage: this.maxPage(results.total, limit)
+        }
+    }
 
     parseDetails(doc) {
         const panel = doc.querySelector(".comicParticulars-title")
@@ -203,6 +251,7 @@ class MangaCopy extends ComicSource {
         }
         return {
             title, tags, updateTime,
+            uuid: this.comicUuid(doc),
             cover: this.coverOf(panel),
             description: doc.querySelector("p.intro")?.text.trim() || "",
             dnts: doc.getElementById("dnt")?.attributes.value
