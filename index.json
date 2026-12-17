@@ -1,9 +1,9 @@
 [
   {
     "name": "MangaCopy",
-    "url": "https://cdn.jsdelivr.net/gh/istayheart/my-venera-newsources@668897e16b8e2246bf00c6bcb90998cb189805b3/mangacopy_web.js",
+    "url": "https://cdn.jsdelivr.net/gh/istayheart/venera-copymanga-source@c97a18fb8a32b33817d3f64700ed31f5a3cd4919/mangacopy_web.js",
     "key": "mangacopy",
-    "version": "2.1.0",
-    "description": "拷贝漫画网页版 · 中文分类、排行、搜索与阅读"
+    "version": "2.2.0",
+    "description": "拷贝漫画网页版 · 中文分类、排行、搜索、阅读与评论"
   }
 ]
